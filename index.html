@@ -1,0 +1,1372 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>EBT Regelstrecken-Labor Pro 2.0</title>
+    <!-- Tailwind CSS via CDN -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- Icons (Lucide) -->
+    <script src="https://unpkg.com/lucide@latest"></script>
+    <script>
+        tailwind.config = {
+            theme: {
+                extend: {
+                    colors: {
+                        slate: {
+                            850: '#1e293b', // Custom dark for sidebar
+                            950: '#020617', // Deep dark for canvas
+                        }
+                    },
+                    fontFamily: {
+                        mono: ['ui-monospace', 'SFMono-Regular', 'Menlo', 'Monaco', 'Consolas', "Liberation Mono", "Courier New", 'monospace'],
+                    }
+                }
+            }
+        }
+    </script>
+    <style>
+        /* Custom Scrollbar für Industrial Look */
+        ::-webkit-scrollbar {
+            width: 8px;
+            height: 8px;
+        }
+        ::-webkit-scrollbar-track {
+            background: #0f172a; 
+        }
+        ::-webkit-scrollbar-thumb {
+            background: #334155; 
+            border-radius: 4px;
+        }
+        ::-webkit-scrollbar-thumb:hover {
+            background: #475569; 
+        }
+        
+        /* Canvas Cursor Styles */
+        .cursor-crosshair { cursor: crosshair; }
+        .cursor-move { cursor: move; }
+        .cursor-grab { cursor: grab; }
+        
+        /* Input Number Styling removing arrows */
+        input[type=number]::-webkit-inner-spin-button, 
+        input[type=number]::-webkit-outer-spin-button { 
+            -webkit-appearance: none; 
+            margin: 0; 
+        }
+        input[type=number] {
+            -moz-appearance: textfield;
+        }
+
+        /* Math Block Styling */
+        .math-block {
+            font-family: 'Times New Roman', serif;
+            background-color: #fef9c3; /* Light yellow like classic formula books */
+            color: #000;
+            padding: 0.5rem;
+            margin: 0.5rem 0;
+            border-radius: 0.25rem;
+            font-size: 1rem;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            border: 1px solid #fde047;
+        }
+        .fraction {
+            display: inline-flex;
+            flex-direction: column;
+            align-items: center;
+            vertical-align: middle;
+            margin: 0 0.2rem;
+        }
+        .numerator {
+            border-bottom: 1px solid #000;
+            padding: 0 0.2rem;
+            margin-bottom: 1px;
+        }
+        .denominator {
+            padding: 0 0.2rem;
+        }
+        .param-row {
+            display: flex;
+            justify-content: space-between;
+            font-size: 0.75rem;
+            border-bottom: 1px solid #334155;
+            padding: 0.25rem 0;
+        }
+        .param-row:last-child { border-bottom: none; }
+        .param-key { font-weight: bold; color: #94a3b8; font-family: monospace; }
+        .param-val { color: #cbd5e1; text-align: right; }
+    </style>
+</head>
+<body class="bg-slate-950 text-slate-200 h-screen flex flex-col overflow-hidden font-sans">
+
+    <!-- Header -->
+    <header class="h-14 bg-slate-900 border-b border-slate-700 flex items-center justify-between px-4 shrink-0 z-10">
+        <div class="flex items-center gap-3">
+            <i data-lucide="activity" class="text-blue-500"></i>
+            <h1 class="font-bold text-lg tracking-wide text-gray-100">EBT <span class="text-blue-500">LABOR</span> PRO 2.0</h1>
+            <span class="text-xs bg-slate-800 text-slate-400 px-2 py-0.5 rounded border border-slate-700">Regelungstechnik</span>
+        </div>
+        <div class="flex items-center gap-4">
+             <button onclick="app.resetZoom()" class="text-xs flex items-center gap-1 hover:text-white text-slate-400 transition-colors">
+                <i data-lucide="maximize"></i> Zoom Reset
+            </button>
+            <button onclick="app.exportPNG()" class="bg-blue-600 hover:bg-blue-500 text-white text-xs px-3 py-1.5 rounded font-medium flex items-center gap-2 transition-all shadow-lg shadow-blue-900/20">
+                <i data-lucide="printer"></i> Export PNG
+            </button>
+        </div>
+    </header>
+
+    <!-- Main Content -->
+    <div class="flex flex-1 overflow-hidden">
+        
+        <!-- Sidebar Controls -->
+        <aside class="w-80 bg-slate-900 border-r border-slate-800 flex flex-col shrink-0 overflow-y-auto z-10 shadow-xl">
+            
+            <!-- Section: Systemwahl -->
+            <div class="p-4 border-b border-slate-800">
+                <h2 class="text-xs font-bold text-slate-500 uppercase tracking-wider mb-3">Strecken-Typ</h2>
+                <select id="systemType" onchange="app.updateSystemUI()" class="w-full bg-slate-800 text-sm border border-slate-700 rounded px-3 py-2 focus:ring-1 focus:ring-blue-500 outline-none transition-all">
+                    <option value="PT0">P-T0 Glied</option>
+                    <option value="PT1" selected>P-T1 Glied</option>
+                    <option value="PT2">P-T2 Glied (Aperiodisch)</option>
+                    <option value="IT0">I-T0 Glied (Integrierer)</option>
+                    <option value="IT1">I-T1 Glied</option>
+                </select>
+
+                <!-- Info / Formelsammlung (Collapsible) -->
+                <div class="mt-3">
+                    <button onclick="app.toggleInfo()" class="w-full flex items-center justify-between text-xs font-bold text-slate-400 hover:text-blue-400 transition-colors bg-slate-800/50 px-2 py-1.5 rounded border border-slate-700/50">
+                        <span class="flex items-center gap-2"><i data-lucide="book" class="w-3 h-3"></i> Formeln & Theorie</span>
+                        <i id="infoIcon" data-lucide="chevron-down" class="w-3 h-3 transition-transform"></i>
+                    </button>
+                    <div id="infoContent" class="hidden mt-2 p-2 bg-slate-800 rounded border border-slate-700 text-xs text-slate-300">
+                        <!-- Dynamic Content -->
+                    </div>
+                </div>
+            </div>
+
+            <!-- Section: Physikalische Parameter -->
+            <div class="p-4 border-b border-slate-800 space-y-4">
+                <h2 class="text-xs font-bold text-slate-500 uppercase tracking-wider flex justify-between">
+                    Parameter
+                    <span class="text-[10px] text-blue-400 cursor-help" title="Physikalische Kenngrößen der Strecke">?</span>
+                </h2>
+                
+                <!-- K / Ki -->
+                <div class="grid grid-cols-2 gap-2 items-center">
+                    <label id="labelK" class="text-sm text-slate-300 font-mono">Kp (Verstärkung)</label>
+                    <input type="number" id="inputK" value="2.0" step="0.1" oninput="app.updateParams()" class="bg-slate-800 border border-slate-700 rounded px-2 py-1 text-right font-mono text-sm focus:border-blue-500 outline-none text-blue-300">
+                </div>
+
+                <!-- T / T1 -->
+                <div id="containerT1" class="grid grid-cols-2 gap-2 items-center">
+                    <label id="labelT1" class="text-sm text-slate-300 font-mono">T (Zeitkonstante)</label>
+                    <div class="relative">
+                        <input type="number" id="inputT1" value="1.0" step="0.1" min="0.01" oninput="app.updateParams()" class="w-full bg-slate-800 border border-slate-700 rounded px-2 py-1 text-right font-mono text-sm focus:border-blue-500 outline-none text-blue-300">
+                        <span class="absolute right-8 top-1 text-slate-600 text-xs pointer-events-none">s</span>
+                    </div>
+                </div>
+
+                <!-- T2 (nur für PT2) -->
+                <div id="containerT2" class="grid grid-cols-2 gap-2 items-center hidden">
+                    <label class="text-sm text-slate-300 font-mono">T2 (Trägheit 2)</label>
+                    <div class="relative">
+                        <input type="number" id="inputT2" value="0.5" step="0.1" min="0.01" oninput="app.updateParams()" class="w-full bg-slate-800 border border-slate-700 rounded px-2 py-1 text-right font-mono text-sm focus:border-blue-500 outline-none text-blue-300">
+                        <span class="absolute right-8 top-1 text-slate-600 text-xs pointer-events-none">s</span>
+                    </div>
+                </div>
+
+                <!-- Totzeit -->
+                <div class="grid grid-cols-2 gap-2 items-center">
+                    <label class="text-sm text-slate-300 font-mono">Tt (Totzeit)</label>
+                    <div class="relative">
+                        <input type="number" id="inputTt" value="0.5" step="0.1" min="0" oninput="app.updateParams()" class="w-full bg-slate-800 border border-slate-700 rounded px-2 py-1 text-right font-mono text-sm focus:border-blue-500 outline-none text-orange-300">
+                        <span class="absolute right-8 top-1 text-slate-600 text-xs pointer-events-none">s</span>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Section: Eingangssignal -->
+            <div class="p-4 border-b border-slate-800 space-y-3">
+                <h2 class="text-xs font-bold text-slate-500 uppercase tracking-wider">Eingangssignal u(t)</h2>
+                
+                <div class="flex bg-slate-800 rounded p-1 border border-slate-700">
+                    <button id="btnStep" onclick="app.setSignal('step')" class="flex-1 py-1 text-xs rounded-l font-medium bg-blue-600 text-white shadow-sm transition-all border-r border-slate-600">Sprung</button>
+                    <button id="btnPulse" onclick="app.setSignal('pulse')" class="flex-1 py-1 text-xs font-medium text-slate-400 hover:text-white transition-all border-r border-slate-600">Impuls</button>
+                    <button id="btnRamp" onclick="app.setSignal('ramp')" class="flex-1 py-1 text-xs rounded-r font-medium text-slate-400 hover:text-white transition-all">Rampe</button>
+                </div>
+
+                <div class="grid grid-cols-3 gap-2">
+                    <div class="flex flex-col gap-1">
+                        <label class="text-[10px] text-slate-400">Start (s)</label>
+                        <input type="number" id="inputStart" value="1.0" step="0.5" oninput="app.updateParams()" class="bg-slate-800 border border-slate-700 rounded px-1 py-1 text-center font-mono text-xs">
+                    </div>
+                    <div class="flex flex-col gap-1">
+                        <label class="text-[10px] text-slate-400">Amp/Steig.</label>
+                        <input type="number" id="inputAmp" value="1.0" step="0.5" oninput="app.updateParams()" class="bg-slate-800 border border-slate-700 rounded px-1 py-1 text-center font-mono text-xs text-red-300 font-bold">
+                    </div>
+                    <div class="flex flex-col gap-1">
+                        <label class="text-[10px] text-slate-400">Sim. Ende</label>
+                        <input type="number" id="inputEnd" value="10.0" step="1.0" oninput="app.updateParams()" class="bg-slate-800 border border-slate-700 rounded px-1 py-1 text-center font-mono text-xs">
+                    </div>
+                </div>
+
+                <!-- Pulse Duration (Hidden by default) -->
+                <div id="durationContainer" class="hidden flex-col gap-1 mt-2">
+                    <label class="text-[10px] text-slate-400">Impuls-Dauer (s)</label>
+                    <input type="number" id="inputDuration" value="2.0" step="0.5" min="0.1" oninput="app.updateParams()" class="w-full bg-slate-800 border border-slate-700 rounded px-2 py-1 text-right font-mono text-xs text-orange-300">
+                </div>
+            </div>
+
+            <!-- Section: Automatische Analyse (Tabellenbuch) -->
+            <div class="p-4 border-b border-slate-800 space-y-2">
+                <h2 class="text-xs font-bold text-slate-500 uppercase tracking-wider mb-2">Kenndaten (Auto)</h2>
+                <div id="analysisButtons" class="space-y-2">
+                    <!-- Wird dynamisch per JS gefüllt -->
+                </div>
+            </div>
+
+            <!-- Section: Manuelle Werkzeuge -->
+            <div class="p-4 space-y-2">
+                <h2 class="text-xs font-bold text-slate-500 uppercase tracking-wider mb-2">Manuelle Werkzeuge</h2>
+                
+                <button id="toolSlope" onclick="app.toggleTool('slope')" class="w-full text-left px-3 py-2 rounded border border-slate-700 bg-slate-800 hover:bg-slate-700 text-xs flex items-center justify-between group transition-all">
+                    <span class="group-hover:text-blue-400">Steigungsdreieck</span>
+                    <i data-lucide="triangle" class="w-4 h-4 text-slate-500"></i>
+                </button>
+
+                <button id="toolTangent" onclick="app.toggleTool('tangent')" class="w-full text-left px-3 py-2 rounded border border-slate-700 bg-slate-800 hover:bg-slate-700 text-xs flex items-center justify-between group transition-all">
+                    <span class="group-hover:text-blue-400">Freie Tangente</span>
+                    <i data-lucide="trending-up" class="w-4 h-4 text-slate-500"></i>
+                </button>
+
+                <div id="manualInfo" class="hidden mt-2 p-2 bg-slate-800/50 rounded border border-slate-700 text-xs font-mono text-blue-300">
+                    <!-- Tool Infos kommen hier -->
+                </div>
+            </div>
+        </aside>
+
+        <!-- Canvas Area -->
+        <main class="flex-1 relative bg-slate-900 overflow-hidden cursor-crosshair" id="canvasContainer">
+            <!-- Grid Background Overlay for better UX (optional) -->
+            <canvas id="simCanvas" class="block w-full h-full"></canvas>
+            
+            <!-- Floating Values Display -->
+            <div class="absolute top-4 right-4 bg-slate-900/90 border border-slate-700 backdrop-blur rounded p-3 shadow-2xl pointer-events-none">
+                <div class="text-xs text-slate-400 uppercase tracking-widest mb-1">Live Werte</div>
+                <div class="font-mono text-sm text-red-400">u(t): <span id="valU">0.00</span></div>
+                <div class="font-mono text-sm text-blue-400 font-bold">y(t): <span id="valY">0.00</span></div>
+                <div class="font-mono text-xs text-slate-500 mt-1">t: <span id="valT">0.00</span> s</div>
+            </div>
+        </main>
+    </div>
+
+    <!-- JavaScript Application Logic -->
+    <script>
+        // Icons initialisieren
+        lucide.createIcons();
+
+        /**
+         * Hauptanwendung: Kapselung in "app" Objekt um globalen Scope sauber zu halten.
+         */
+        const app = {
+            // Konfiguration & Zustand
+            canvas: document.getElementById('simCanvas'),
+            ctx: null,
+            width: 0,
+            height: 0,
+            
+            // Simulationsparameter
+            params: {
+                type: 'PT1', // PT0, PT1, PT2, IT0, IT1
+                K: 2.0,
+                T1: 1.0,
+                T2: 0.5, // Nur für PT2
+                Tt: 0.5, // Totzeit
+                
+                // Signal
+                signalType: 'step', // step, ramp, pulse
+                tStart: 1.0,
+                uAmp: 1.0,
+                tEnd: 10.0,
+                pulseDuration: 2.0 // Default
+            },
+
+            // Darstellung & Interaktion
+            view: {
+                scaleX: 50, // Pixel pro Sekunde
+                scaleY: 50, // Pixel pro Einheit
+                offsetX: 50, // Padding Links
+                offsetY: 0, // Wird dynamisch gesetzt (Mitte/Unten)
+                isDragging: false,
+                lastMouseX: 0,
+                lastMouseY: 0,
+                mouseX: 0,
+                mouseY: 0,
+                exportMode: false
+            },
+
+            // Analyse-Tools State
+            tools: {
+                showAll: false, // Neu: Zeigt alle verfügbaren
+                show63: false,
+                showTangentAuto: false,
+                showInflection: false, // Wendetangente PT2
+                showItTangent: false, // I-Glied Tangente
+                
+                manualMode: null, // 'slope', 'tangent', null
+                manualPos: { x: 200, y: 200 }, // Canvas Koordinaten (Basis-Punkt)
+                manualSlopeVec: { x: 100, y: -60 }, // Vektor für die Spitze des Dreiecks
+                manualAngle: -45, // Grad
+                dragTarget: null // 'base', 'tip'
+            },
+
+            isInfoOpen: false,
+
+            // Formel Datenbank (Tabellenbuch Style)
+            formulas: {
+                'PT0': `
+                    <div class="font-bold text-blue-400 mb-1">P-Glied (Proportional)</div>
+                    <div class="math-block">
+                        <span class="italic mr-2">K<sub>p</sub> = </span>
+                        <div class="fraction">
+                            <span class="numerator">&Delta;y</span>
+                            <span class="denominator">&Delta;u</span>
+                        </div>
+                    </div>
+                    <div class="space-y-1">
+                        <div class="param-row"><span class="param-key">Kp:</span> <span class="param-val">Proportionalbeiwert</span></div>
+                        <div class="param-row"><span class="param-key">&Delta;y:</span> <span class="param-val">Änderung Ausgang</span></div>
+                        <div class="param-row"><span class="param-key">&Delta;u:</span> <span class="param-val">Änderung Eingang</span></div>
+                    </div>
+                `,
+                'PT1': `
+                    <div class="font-bold text-blue-400 mb-1">P-T1 Glied</div>
+                    <div class="math-block">
+                        <span class="italic mr-2">K<sub>p</sub> = </span>
+                        <div class="fraction">
+                            <span class="numerator">&Delta;y</span>
+                            <span class="denominator">&Delta;u</span>
+                        </div>
+                        <span class="ml-4 italic">T = t<sub>63%</sub></span>
+                    </div>
+                    <div class="space-y-1">
+                        <div class="param-row"><span class="param-key">T:</span> <span class="param-val">Zeitkonstante (63% von y_max)</span></div>
+                        <div class="param-row"><span class="param-key">Hinweis:</span> <span class="param-val">Tangente schneidet Endwert bei T.</span></div>
+                    </div>
+                `,
+                'PT2': `
+                    <div class="font-bold text-blue-400 mb-1">P-T2 Glied</div>
+                    <div class="math-block">
+                        <span class="italic">T<sub>g</sub>, T<sub>u</sub> über Wendetangente</span>
+                    </div>
+                    <div class="space-y-1">
+                        <div class="param-row"><span class="param-key">Tu:</span> <span class="param-val">Verzugszeit</span></div>
+                        <div class="param-row"><span class="param-key">Tg:</span> <span class="param-val">Ausgleichszeit</span></div>
+                        <div class="param-row"><span class="param-key">Kp:</span> <span class="param-val">&Delta;y / &Delta;u</span></div>
+                    </div>
+                `,
+                'IT0': `
+                    <div class="font-bold text-blue-400 mb-1">I-Glied (Integral)</div>
+                    <div class="math-block">
+                        <span class="italic mr-2">K<sub>i</sub> = </span>
+                        <div class="fraction">
+                            <span class="numerator">&Delta;y</span>
+                            <span class="denominator">&Delta;t &middot; &Delta;u</span>
+                        </div>
+                    </div>
+                    <div class="space-y-1">
+                        <div class="param-row"><span class="param-key">Ki:</span> <span class="param-val">Integrationsbeiwert</span></div>
+                        <div class="param-row"><span class="param-key">&Delta;y/&Delta;t:</span> <span class="param-val">Steigung der Rampe</span></div>
+                        <div class="param-row"><span class="param-key">Ti:</span> <span class="param-val">1 / Ki</span></div>
+                    </div>
+                `,
+                'IT1': `
+                    <div class="font-bold text-blue-400 mb-1">I-T1 Glied</div>
+                    <div class="math-block">
+                        <span class="italic mr-2">K<sub>i</sub> = </span>
+                        <div class="fraction">
+                            <span class="numerator">&Delta;y</span>
+                            <span class="denominator">&Delta;t &middot; &Delta;u</span>
+                        </div>
+                    </div>
+                    <div class="space-y-1">
+                        <div class="param-row"><span class="param-key">Tu:</span> <span class="param-val">Schnittpkt. Asymptote & Zeitachse</span></div>
+                        <div class="param-row"><span class="param-key">Hinweis:</span> <span class="param-val">Tu entspricht hier T1.</span></div>
+                    </div>
+                `
+            },
+
+            // Simulationsdaten (Cache)
+            dataPoints: [],
+
+            init() {
+                this.ctx = this.canvas.getContext('2d');
+                
+                // Event Listener für Resize
+                window.addEventListener('resize', () => this.resize());
+                
+                // Maus Interaktion (Pan & Tools)
+                this.canvas.addEventListener('mousedown', (e) => this.onMouseDown(e));
+                this.canvas.addEventListener('mousemove', (e) => this.onMouseMove(e));
+                this.canvas.addEventListener('mouseup', (e) => this.onMouseUp(e));
+                this.canvas.addEventListener('wheel', (e) => this.onWheel(e));
+
+                this.resize();
+                this.updateSystemUI(); // UI initialisieren
+                this.updateParams(); // Erste Berechnung
+            },
+
+            resize() {
+                const container = document.getElementById('canvasContainer');
+                this.width = container.clientWidth;
+                this.height = container.clientHeight;
+                
+                // HiDPI Support
+                const dpr = window.devicePixelRatio || 1;
+                this.canvas.width = this.width * dpr;
+                this.canvas.height = this.height * dpr;
+                this.ctx.scale(dpr, dpr);
+                
+                // Y-Offset initial setzen (unteres Drittel)
+                if (this.view.offsetY === 0) this.view.offsetY = this.height * 0.75;
+
+                this.draw();
+            },
+
+            /**
+             * UI je nach Systemtyp anpassen
+             */
+            updateSystemUI() {
+                const type = document.getElementById('systemType').value;
+                this.params.type = type;
+
+                const contT1 = document.getElementById('containerT1');
+                const contT2 = document.getElementById('containerT2');
+                const labelK = document.getElementById('labelK');
+                const labelT1 = document.getElementById('labelT1');
+                const analysisDiv = document.getElementById('analysisButtons');
+                const infoDiv = document.getElementById('infoContent');
+
+                // Update Info Content
+                infoDiv.innerHTML = this.formulas[type];
+
+                // Reset Visibility
+                contT1.classList.remove('hidden');
+                contT2.classList.add('hidden');
+                
+                // Labels & Inputs anpassen
+                if (type === 'PT0') {
+                    labelK.innerText = "Kp (Verstärkung)";
+                    contT1.classList.add('hidden');
+                } else if (type === 'PT1') {
+                    labelK.innerText = "Kp (Verstärkung)";
+                    labelT1.innerText = "T (Zeitkonstante)";
+                } else if (type === 'PT2') {
+                    labelK.innerText = "Kp (Verstärkung)";
+                    labelT1.innerText = "T1 (Zeitkonstante)";
+                    contT2.classList.remove('hidden');
+                } else if (type === 'IT0') {
+                    labelK.innerText = "Ki (Integrierbeiwert)";
+                    contT1.classList.add('hidden');
+                } else if (type === 'IT1') {
+                    labelK.innerText = "Ki (Integrierbeiwert)";
+                    labelT1.innerText = "T1 (Verzögerung)";
+                }
+
+                // Analyse Buttons generieren
+                let buttonsHTML = '';
+                const btnClass = "w-full text-left px-3 py-1.5 rounded bg-slate-800 border border-slate-700 hover:border-blue-500 text-xs text-slate-300 hover:text-white transition-colors flex items-center gap-2";
+                const btnClassActive = "w-full text-left px-3 py-1.5 rounded bg-slate-800 border border-blue-500 text-blue-400 text-xs transition-colors flex items-center gap-2 shadow-[0_0_10px_rgba(59,130,246,0.2)]";
+
+                // Tabellenbuch Button (Neu)
+                buttonsHTML += `<button onclick="app.toggleAllAnalysis()" class="w-full text-left px-3 py-2 rounded bg-blue-900/30 border border-blue-500/50 hover:bg-blue-900/50 hover:border-blue-400 text-xs text-blue-200 hover:text-white transition-colors flex items-center gap-2 mb-2 font-bold">
+                    <i data-lucide="book-open"></i> Tabellenbuch (Alle)
+                </button>`;
+
+                if (type === 'PT1') {
+                    buttonsHTML += `<button onclick="app.toggleAnalysis('63')" class="${this.tools.show63 ? btnClassActive : btnClass}"><i data-lucide="percent"></i> 63% Methode (T)</button>`;
+                    buttonsHTML += `<button onclick="app.toggleAnalysis('tangent')" class="${this.tools.showTangentAuto ? btnClassActive : btnClass}"><i data-lucide="scaling"></i> Tangente im Ursprung</button>`;
+                } else if (type === 'PT2') {
+                    buttonsHTML += `<button onclick="app.toggleAnalysis('inflection')" class="${this.tools.showInflection ? btnClassActive : btnClass}"><i data-lucide="activity"></i> Wendetangente (Tu, Tg)</button>`;
+                } else if (type === 'IT0') {
+                    buttonsHTML += `<button onclick="app.toggleAnalysis('itTangent')" class="${this.tools.showItTangent ? btnClassActive : btnClass}"><i data-lucide="triangle"></i> Kenndaten (Ti)</button>`;
+                } else if (type === 'IT1') {
+                    buttonsHTML += `<button onclick="app.toggleAnalysis('itTangent')" class="${this.tools.showItTangent ? btnClassActive : btnClass}"><i data-lucide="git-commit-horizontal"></i> Asymptote (Tu)</button>`;
+                }
+
+                analysisDiv.innerHTML = buttonsHTML;
+                lucide.createIcons();
+                this.calculateSimulation();
+            },
+
+            toggleInfo() {
+                this.isInfoOpen = !this.isInfoOpen;
+                const content = document.getElementById('infoContent');
+                const icon = document.getElementById('infoIcon');
+                
+                if(this.isInfoOpen) {
+                    content.classList.remove('hidden');
+                    icon.style.transform = 'rotate(180deg)';
+                } else {
+                    content.classList.add('hidden');
+                    icon.style.transform = 'rotate(0deg)';
+                }
+            },
+
+            updateParams() {
+                // Inputs auslesen
+                this.params.K = parseFloat(document.getElementById('inputK').value);
+                this.params.T1 = parseFloat(document.getElementById('inputT1').value);
+                this.params.T2 = parseFloat(document.getElementById('inputT2').value);
+                this.params.Tt = parseFloat(document.getElementById('inputTt').value);
+                this.params.tStart = parseFloat(document.getElementById('inputStart').value);
+                this.params.uAmp = parseFloat(document.getElementById('inputAmp').value);
+                this.params.tEnd = parseFloat(document.getElementById('inputEnd').value);
+                this.params.pulseDuration = parseFloat(document.getElementById('inputDuration').value);
+
+                // Validation
+                if(this.params.tEnd <= this.params.tStart) this.params.tEnd = this.params.tStart + 5;
+
+                this.calculateSimulation();
+            },
+
+            setSignal(type) {
+                this.params.signalType = type;
+                
+                // Button Styles update
+                const activeClass = "flex-1 py-1 text-xs font-medium bg-blue-600 text-white shadow-sm transition-all";
+                const inactiveClass = "flex-1 py-1 text-xs font-medium text-slate-400 hover:text-white transition-all";
+                
+                document.getElementById('btnStep').className = (type === 'step' ? activeClass : inactiveClass) + " rounded-l border-r border-slate-600";
+                document.getElementById('btnPulse').className = (type === 'pulse' ? activeClass : inactiveClass) + " border-r border-slate-600";
+                document.getElementById('btnRamp').className = (type === 'ramp' ? activeClass : inactiveClass) + " rounded-r";
+
+                // Toggle Pulse Duration Input
+                const durCont = document.getElementById('durationContainer');
+                if(type === 'pulse') durCont.classList.remove('hidden');
+                else durCont.classList.add('hidden');
+
+                this.calculateSimulation();
+            },
+
+            resetZoom() {
+                this.view.scaleX = this.width / (this.params.tEnd * 1.2); 
+                this.view.scaleY = this.height / (Math.abs(this.params.uAmp * this.params.K) * 2.5 || 100);
+                this.view.offsetX = 50;
+                this.view.offsetY = this.height * 0.75;
+                this.draw();
+            },
+
+            /**
+             * Kern der Physik-Simulation
+             */
+            calculateSimulation() {
+                const dt = 0.01; // Simulationsschrittweite (s)
+                const points = [];
+                const { type, K, T1, T2, Tt, tStart, uAmp, tEnd, signalType, pulseDuration } = this.params;
+                
+                let y = 0;
+                let y_prev = 0;
+                let dy = 0; 
+                let integral = 0;
+                let z = 0; 
+
+                for (let t = 0; t <= tEnd; t += dt) {
+                    // 1. Eingangssignal u(t)
+                    let u = 0;
+                    if (t >= tStart) {
+                        if (signalType === 'step') {
+                            u = uAmp;
+                        } else if (signalType === 'pulse') {
+                            if (t < tStart + pulseDuration) {
+                                u = uAmp;
+                            } else {
+                                u = 0;
+                            }
+                        } else {
+                            // Ramp
+                            u = uAmp * (t - tStart);
+                        }
+                    }
+
+                    // 2. Verzögertes Eingangssignal u(t - Tt) für die Berechnung
+                    let u_delayed = 0;
+                    let t_delayed = t - Tt;
+                    
+                    if (t_delayed >= tStart) {
+                         if (signalType === 'step') {
+                            u_delayed = uAmp;
+                        } else if (signalType === 'pulse') {
+                            if (t_delayed < tStart + pulseDuration) {
+                                u_delayed = uAmp;
+                            } else {
+                                u_delayed = 0;
+                            }
+                        } else {
+                            // Ramp
+                            u_delayed = uAmp * (t_delayed - tStart);
+                        }
+                    }
+
+                    // 3. Systemantwort (Physik)
+                    let y_curr = 0;
+
+                    if (type === 'PT0') {
+                        y_curr = K * u_delayed;
+                    } 
+                    else if (type === 'PT1') {
+                        const dy = (K * u_delayed - y_prev) / T1;
+                        y_curr = y_prev + dy * dt;
+                    }
+                    else if (type === 'PT2') {
+                        let t1_eff = Math.max(0.001, T1);
+                        let t2_eff = Math.max(0.001, T2);
+                        const d2y = (K * u_delayed - y_prev - (t1_eff + t2_eff) * dy) / (t1_eff * t2_eff);
+                        dy = dy + d2y * dt;
+                        y_curr = y_prev + dy * dt;
+                    }
+                    else if (type === 'IT0') {
+                        integral += u_delayed * dt;
+                        y_curr = K * integral;
+                    }
+                    else if (type === 'IT1') {
+                        const dz = (K * u_delayed - z) / T1;
+                        z = z + dz * dt; 
+                        y_curr = y_prev + z * dt;
+                    }
+
+                    points.push({t, u, y: y_curr});
+                    y_prev = y_curr;
+                }
+
+                this.dataPoints = points;
+                this.draw();
+            },
+
+            // --- Zeichenfunktionen ---
+
+            toCanvasX(t) { return this.view.offsetX + t * this.view.scaleX; },
+            toCanvasY(val) { return this.view.offsetY - val * this.view.scaleY; },
+            fromCanvasX(x) { return (x - this.view.offsetX) / this.view.scaleX; },
+            fromCanvasY(y) { return (this.view.offsetY - y) / this.view.scaleY; },
+
+            draw(exportMode = false) {
+                if(!this.ctx) return;
+                this.view.exportMode = exportMode; // Cache for helpers
+                const { width, height, ctx } = this;
+                const points = this.dataPoints;
+                if(points.length === 0) return;
+
+                // 1. Setup Canvas
+                ctx.clearRect(0, 0, width, height);
+                
+                const cBg = exportMode ? '#ffffff' : '#020617';
+                const cGrid = exportMode ? '#e2e8f0' : '#1e293b';
+                const cAxis = exportMode ? '#64748b' : '#94a3b8';
+                const cInput = exportMode ? '#ef4444' : '#ef4444'; // Rot
+                const cOutput = exportMode ? '#1e40af' : '#3b82f6'; // Blau
+                const cText = exportMode ? '#0f172a' : '#94a3b8';
+                const cHelper = exportMode ? '#16a34a' : '#4ade80'; // Grün
+
+                if (exportMode) {
+                    ctx.fillStyle = cBg;
+                    ctx.fillRect(0,0, width, height);
+                }
+
+                // 2. Gitter
+                this.drawGrid(cGrid, cText, cAxis);
+
+                // 3. Eingangssignal u(t)
+                ctx.beginPath();
+                ctx.strokeStyle = cInput;
+                ctx.lineWidth = 1.5;
+                ctx.setLineDash([5, 5]);
+                
+                points.forEach((p, i) => {
+                    const cx = this.toCanvasX(p.t);
+                    const cy = this.toCanvasY(p.u);
+                    if(i===0) ctx.moveTo(cx, cy);
+                    else ctx.lineTo(cx, cy);
+                });
+                ctx.stroke();
+                ctx.setLineDash([]);
+
+                // 4. Ausgangssignal y(t)
+                ctx.beginPath();
+                ctx.strokeStyle = cOutput;
+                ctx.lineWidth = 2.5;
+                points.forEach((p, i) => {
+                    const cx = this.toCanvasX(p.t);
+                    const cy = this.toCanvasY(p.y);
+                    if(i===0) ctx.moveTo(cx, cy);
+                    else ctx.lineTo(cx, cy);
+                });
+                ctx.stroke();
+
+                // 5. Automatik-Kenndaten
+                this.drawAutoAnalysis(cHelper, cText, exportMode);
+
+                // 6. Manuelle Tools
+                this.drawManualTools(cText);
+            },
+
+            drawGrid(color, textColor, axisColor) {
+                const { ctx, width, height } = this;
+                const tMax = this.fromCanvasX(width);
+                const tMin = this.fromCanvasX(0);
+                
+                // Adaptive Grid Steps
+                let stepT = 1;
+                if(this.view.scaleX > 100) stepT = 0.5;
+                if(this.view.scaleX < 20) stepT = 5;
+
+                ctx.strokeStyle = color;
+                ctx.lineWidth = 1;
+                ctx.fillStyle = textColor;
+                ctx.font = "10px monospace";
+                ctx.textAlign = "center";
+
+                const startGridT = Math.floor(tMin / stepT) * stepT;
+                for(let t = startGridT; t < tMax; t += stepT) {
+                    const x = this.toCanvasX(t);
+                    if(x < 0 || x > width) continue;
+                    
+                    ctx.beginPath();
+                    ctx.moveTo(x, 0);
+                    ctx.lineTo(x, height);
+                    ctx.stroke();
+
+                    if(t >= 0) ctx.fillText(t.toFixed(1) + "s", x, this.view.offsetY + 15);
+                }
+
+                const yMax = this.fromCanvasY(0);
+                const yMin = this.fromCanvasY(height);
+                
+                for(let y = Math.floor(yMin); y < Math.ceil(yMax); y++) {
+                    const cy = this.toCanvasY(y);
+                    if(cy < 0 || cy > height) continue;
+
+                    ctx.beginPath();
+                    if(y === 0) {
+                        ctx.strokeStyle = axisColor;
+                        ctx.lineWidth = 2;
+                    } else {
+                        ctx.strokeStyle = color;
+                        ctx.lineWidth = 1;
+                    }
+                    ctx.moveTo(0, cy);
+                    ctx.lineTo(width, cy);
+                    ctx.stroke();
+
+                    ctx.textAlign = "right";
+                    ctx.fillText(y.toFixed(1), this.view.offsetX - 5, cy + 3);
+                }
+            },
+
+            drawAutoAnalysis(color, textColor, exportMode) {
+                const { ctx } = this;
+                const { K, T1, T2, Tt, tStart, uAmp, type } = this.params;
+                const yFinal = K * uAmp;
+                
+                // Fix: Force Green for Tangents to ensure visibility against red input / blue output
+                const tangentColor = exportMode ? '#16a34a' : '#4ade80'; // Bright Green
+                
+                ctx.strokeStyle = tangentColor;
+                ctx.fillStyle = tangentColor;
+                ctx.lineWidth = 1.5;
+
+                // --- NEU: Delta Visualisierung (Tabellenbuch) ---
+                if (this.tools.showAll) {
+                    const inputColor = '#ef4444'; // Red for Input
+                    const outputColor = '#3b82f6'; // Blue for Output
+                    const arrowX_Input = this.view.offsetX - 35; // Position left of axis
+                    const arrowX_Output = this.width - 50; // Position right side
+
+                    // 1. Delta u (Eingang)
+                    const y0 = this.toCanvasY(0);
+                    const yInput = this.toCanvasY(uAmp);
+                    this.drawArrow(arrowX_Input, y0, arrowX_Input, yInput, inputColor, "Δu");
+
+                    // 2. Delta y (Ausgang) - nur bei P-Strecken sinnvoll als Amplitude
+                    if (type === 'PT0' || type === 'PT1' || type === 'PT2') {
+                        const yOutput = this.toCanvasY(yFinal);
+                        this.drawArrow(arrowX_Output, y0, arrowX_Output, yOutput, outputColor, "Δy");
+                        
+                        // Hilfslinien rüberziehen
+                        ctx.setLineDash([2, 4]);
+                        ctx.strokeStyle = outputColor;
+                        ctx.beginPath(); ctx.moveTo(this.toCanvasX(this.params.tEnd), yOutput); ctx.lineTo(arrowX_Output, yOutput); ctx.stroke();
+                        ctx.strokeStyle = inputColor;
+                        ctx.beginPath(); ctx.moveTo(this.toCanvasX(tStart), yInput); ctx.lineTo(arrowX_Input, yInput); ctx.stroke();
+                        ctx.setLineDash([]);
+                    }
+                }
+
+
+                // --- PT1: 63% Methode ---
+                if (this.tools.show63 && this.params.type === 'PT1') {
+                    // Y-Wert bei 63%
+                    const y63 = yFinal * 0.632;
+                    const t63 = tStart + Tt + T1; 
+
+                    const cx_t63 = this.toCanvasX(t63);
+                    const cy_y63 = this.toCanvasY(y63);
+                    const cy_0 = this.toCanvasY(0);
+
+                    // Horizontale Linie
+                    ctx.setLineDash([2, 2]);
+                    ctx.strokeStyle = tangentColor; // Ensure Green
+                    ctx.beginPath();
+                    ctx.moveTo(this.view.offsetX, cy_y63);
+                    ctx.lineTo(cx_t63, cy_y63);
+                    ctx.stroke();
+
+                    // Lot fällen
+                    ctx.beginPath();
+                    ctx.moveTo(cx_t63, cy_y63);
+                    ctx.lineTo(cx_t63, cy_0);
+                    ctx.stroke();
+                    ctx.setLineDash([]);
+
+                    // Punkt
+                    ctx.fillStyle = tangentColor;
+                    ctx.beginPath();
+                    ctx.arc(cx_t63, cy_y63, 4, 0, Math.PI*2);
+                    ctx.fill();
+
+                    // Text mit Background für Lesbarkeit
+                    this.drawTextWithBg("63% (" + y63.toFixed(2) + ")", cx_t63 + 8, cy_y63 - 8, textColor, exportMode);
+                    this.drawTextWithBg("T = " + T1 + "s", cx_t63, cy_0 - 15, textColor, exportMode);
+                }
+
+                // --- PT1: Tangenten-Methode ---
+                if (this.tools.showTangentAuto && this.params.type === 'PT1') {
+                    const t_start_tangent = tStart + Tt;
+                    const t_end_tangent = t_start_tangent + T1;
+                    
+                    const cx_s = this.toCanvasX(t_start_tangent);
+                    const cy_s = this.toCanvasY(0);
+                    
+                    const cx_e = this.toCanvasX(t_end_tangent);
+                    const cy_e = this.toCanvasY(yFinal);
+
+                    // Tangentenlinie (Explicit Green)
+                    ctx.strokeStyle = tangentColor;
+                    ctx.lineWidth = 2; // Slightly thicker for visibility
+                    ctx.beginPath();
+                    ctx.moveTo(cx_s, cy_s);
+                    const slopeX = cx_e - cx_s;
+                    const slopeY = cy_e - cy_s;
+                    ctx.lineTo(cx_e + slopeX*0.2, cy_e + slopeY*0.2);
+                    ctx.stroke();
+                    ctx.lineWidth = 1.5; // Reset
+
+                    // Lot von Schnittpunkt Endwert
+                    ctx.setLineDash([2, 2]);
+                    ctx.beginPath();
+                    ctx.moveTo(cx_e, cy_e);
+                    ctx.lineTo(cx_e, this.toCanvasY(0));
+                    ctx.stroke();
+                    ctx.setLineDash([]);
+
+                    // Beschriftung
+                    // Nur zeichnen wenn nicht mit 63% überlappt
+                    if(!this.tools.show63) {
+                         this.drawTextWithBg("T", (cx_s + cx_e)/2, this.view.offsetY - 10, textColor, exportMode);
+                    }
+                }
+
+                // --- PT2: Wendetangente ---
+                if (this.tools.showInflection && this.params.type === 'PT2') {
+                    let maxSlope = 0;
+                    let t_inflex = 0;
+                    let y_inflex = 0;
+                    
+                    for(let i=1; i<this.dataPoints.length; i++) {
+                        const p1 = this.dataPoints[i-1];
+                        const p2 = this.dataPoints[i];
+                        const slope = (p2.y - p1.y) / (p2.t - p1.t);
+                        if(slope > maxSlope) {
+                            maxSlope = slope;
+                            t_inflex = p1.t;
+                            y_inflex = p1.y;
+                        }
+                    }
+
+                    const tu = t_inflex - y_inflex / maxSlope;
+                    const tg_point = t_inflex + (yFinal - y_inflex) / maxSlope;
+                    
+                    const cx_u = this.toCanvasX(tu);
+                    const cy_0 = this.toCanvasY(0);
+                    const cx_g = this.toCanvasX(tg_point);
+                    const cy_final = this.toCanvasY(yFinal);
+
+                    // Linie Tu bis Tg (Explicit Green)
+                    ctx.strokeStyle = tangentColor;
+                    ctx.lineWidth = 2;
+                    ctx.beginPath();
+                    const dx = cx_g - cx_u;
+                    const dy = cy_final - cy_0;
+                    ctx.moveTo(cx_u - dx*0.1, cy_0 - dy*0.1);
+                    ctx.lineTo(cx_g + dx*0.1, cy_final + dy*0.1);
+                    ctx.stroke();
+                    ctx.lineWidth = 1.5;
+
+                    // Markierungen
+                    ctx.fillStyle = tangentColor;
+                    ctx.beginPath(); ctx.arc(cx_u, cy_0, 3, 0, Math.PI*2); ctx.fill();
+                    ctx.beginPath(); ctx.arc(cx_g, cy_final, 3, 0, Math.PI*2); ctx.fill();
+
+                    // Beschriftung mit Background
+                    this.drawTextWithBg("Tu", cx_u, cy_0 - 15, textColor, exportMode);
+                    this.drawTextWithBg("Tg = " + (tg_point - tu).toFixed(2)+"s", cx_g, cy_final - 15, textColor, exportMode);
+                }
+
+                // --- I-T1: Asymptote ---
+                if (this.tools.showItTangent && (this.params.type === 'IT1')) {
+                    const tu = Tt + T1 + tStart;
+                    const slopeVal = K * uAmp; 
+
+                    const p1_t = tu; 
+                    const p1_y = 0;
+                    const p2_t = this.params.tEnd;
+                    const p2_y = slopeVal * (p2_t - tu);
+
+                    const cx1 = this.toCanvasX(p1_t);
+                    const cy1 = this.toCanvasY(p1_y);
+                    const cx2 = this.toCanvasX(p2_t);
+                    const cy2 = this.toCanvasY(p2_y);
+
+                    ctx.strokeStyle = tangentColor;
+                    ctx.beginPath();
+                    ctx.setLineDash([5, 3]);
+                    ctx.moveTo(cx1, cy1);
+                    ctx.lineTo(cx2, cy2);
+                    ctx.stroke();
+                    ctx.setLineDash([]);
+
+                    this.drawTextWithBg("Tu = " + (tu - tStart).toFixed(2)+"s", cx1 + 5, cy1 - 15, textColor, exportMode);
+                }
+                
+                // --- IT0: Ti Konstruktion (Korrigiert) ---
+                if (this.tools.showItTangent && (this.params.type === 'IT0')) {
+                    const calculatedTi = 1.0 / K;
+                    const t_intersect = tStart + Tt + calculatedTi;
+                    const y_intersect = uAmp; // Eingangsamplitude
+
+                    const cx_start = this.toCanvasX(tStart + Tt); // Start des Anstiegs
+                    const cx_intersect = this.toCanvasX(t_intersect);
+                    const cy_intersect = this.toCanvasY(y_intersect);
+                    const cy_0 = this.toCanvasY(0);
+
+                    // 1. Waagerechte Linie bei uAmp (Eingangsamplitude visualisieren)
+                    ctx.beginPath();
+                    ctx.strokeStyle = tangentColor; // Grün
+                    ctx.setLineDash([4, 4]);
+                    ctx.moveTo(this.view.offsetX, cy_intersect);
+                    ctx.lineTo(cx_intersect, cy_intersect);
+                    ctx.stroke();
+
+                    // 2. Senkrechte Linie beim Schnittpunkt
+                    ctx.beginPath();
+                    ctx.moveTo(cx_intersect, cy_intersect);
+                    ctx.lineTo(cx_intersect, cy_0);
+                    ctx.stroke();
+                    ctx.setLineDash([]);
+
+                    // 3. Markierung Ti auf Zeitachse
+                    // Pfeil oder Linie von Start bis Intersect
+                    ctx.beginPath();
+                    const yAxisH = cy_0 + 30; // Etwas unter der Achse
+                    ctx.moveTo(cx_start, yAxisH);
+                    ctx.lineTo(cx_intersect, yAxisH);
+                    // Endstriche
+                    ctx.moveTo(cx_start, yAxisH - 3); ctx.lineTo(cx_start, yAxisH + 3);
+                    ctx.moveTo(cx_intersect, yAxisH - 3); ctx.lineTo(cx_intersect, yAxisH + 3);
+                    ctx.stroke();
+
+                    // Text
+                    this.drawTextWithBg("u(t)", this.view.offsetX + 20, cy_intersect - 5, textColor, exportMode);
+                    this.drawTextWithBg("Ti = " + calculatedTi.toFixed(2) + "s", (cx_start + cx_intersect)/2, yAxisH + 12, textColor, exportMode);
+                }
+            },
+
+            // Helper to draw readable text with background
+            drawTextWithBg(text, x, y, color, exportMode) {
+                const { ctx } = this;
+                ctx.font = "11px monospace"; // Ensure font is set
+                const width = ctx.measureText(text).width;
+                const height = 12; // approx height
+                
+                // Draw background rect
+                ctx.fillStyle = exportMode ? 'rgba(255, 255, 255, 0.8)' : 'rgba(2, 6, 23, 0.8)'; // Semi-transparent bg
+                ctx.fillRect(x - 2, y - height + 2, width + 4, height + 2);
+                
+                // Draw text
+                ctx.fillStyle = color;
+                ctx.textAlign = "left";
+                ctx.fillText(text, x, y);
+            },
+
+            // Helper Arrow Drawing
+            drawArrow(x1, y1, x2, y2, color, label) {
+                const { ctx } = this;
+                ctx.strokeStyle = color;
+                ctx.fillStyle = color;
+                ctx.lineWidth = 1.5;
+                
+                // Linie
+                ctx.beginPath();
+                ctx.moveTo(x1, y1);
+                ctx.lineTo(x2, y2);
+                ctx.stroke();
+
+                // Pfeilspitzen (beidseitig wenn gewünscht, hier meist 0 bis Max)
+                // Oben
+                ctx.beginPath();
+                ctx.moveTo(x2, y2);
+                ctx.lineTo(x2 - 3, y2 + 5);
+                ctx.lineTo(x2 + 3, y2 + 5);
+                ctx.fill();
+                
+                // Unten
+                ctx.beginPath();
+                ctx.moveTo(x1, y1);
+                ctx.lineTo(x1 - 3, y1 - 5);
+                ctx.lineTo(x1 + 3, y1 - 5);
+                ctx.fill();
+
+                // Label Mitte mit Background
+                const midX = x1 - 5;
+                const midY = (y1 + y2) / 2 + 4;
+                // Simple background for vertical arrow text
+                const textWidth = ctx.measureText(label).width;
+                ctx.fillStyle = this.view.exportMode ? 'rgba(255,255,255,0.7)' : 'rgba(2,6,23,0.7)';
+                ctx.fillRect(midX - textWidth - 2, midY - 10, textWidth + 4, 14);
+
+                ctx.fillStyle = color;
+                ctx.textAlign = "right";
+                ctx.font = "bold 12px monospace";
+                ctx.fillText(label, midX, midY);
+            },
+
+            drawManualTools(color) {
+                const { ctx } = this;
+                
+                if (this.tools.manualMode === 'slope') {
+                    // Startpunkt (Basis)
+                    const cx = this.tools.manualPos.x;
+                    const cy = this.tools.manualPos.y;
+                    
+                    // Endpunkt (Spitze) berechnen aus Vektor
+                    const tx = cx + this.tools.manualSlopeVec.x;
+                    const ty = cy + this.tools.manualSlopeVec.y;
+
+                    ctx.strokeStyle = '#f59e0b'; // Orange
+                    ctx.lineWidth = 2;
+                    ctx.beginPath();
+                    
+                    // Dreieck zeichnen
+                    ctx.moveTo(cx, cy); // Start
+                    ctx.lineTo(tx, cy); // Horizontal (dx)
+                    ctx.lineTo(tx, ty); // Vertikal (dy)
+                    ctx.closePath();    // Hypotenuse (zurück zu Start)
+                    ctx.stroke();
+
+                    // Werte berechnen
+                    const dx_px = tx - cx;
+                    const dy_px = cy - ty; // Canvas Y ist invertiert (positiv nach unten)
+                    
+                    const dt = Math.abs(dx_px) / this.view.scaleX;
+                    const dy_val = dy_px / this.view.scaleY; 
+                    
+                    ctx.fillStyle = '#f59e0b';
+                    ctx.textAlign = "center";
+                    ctx.font = "11px monospace";
+                    ctx.fillText("dt: " + dt.toFixed(2) + "s", (cx + tx)/2, cy + 15);
+                    
+                    ctx.textAlign = "left";
+                    ctx.fillText("dy: " + dy_val.toFixed(2), tx + 5, (cy + ty)/2);
+                    
+                    // Steigung m
+                    const m = dy_val / dt;
+                    ctx.textAlign = "center";
+                    ctx.fillText("m=" + m.toFixed(2), (cx+tx)/2 - 10, (cy+ty)/2 - 10);
+                    
+                    // Handles
+                    ctx.fillStyle = 'white';
+                    ctx.beginPath(); ctx.arc(cx, cy, 6, 0, Math.PI*2); ctx.fill();
+                    ctx.strokeStyle = '#333'; ctx.stroke();
+
+                    ctx.fillStyle = '#f59e0b';
+                    ctx.beginPath(); ctx.arc(tx, ty, 6, 0, Math.PI*2); ctx.fill();
+                    ctx.strokeStyle = 'white'; ctx.stroke();
+                }
+
+                if (this.tools.manualMode === 'tangent') {
+                    const cx = this.tools.manualPos.x;
+                    const cy = this.tools.manualPos.y;
+                    const len = 100;
+                    const angleRad = this.tools.manualAngle * (Math.PI/180);
+
+                    ctx.strokeStyle = '#f59e0b';
+                    ctx.lineWidth = 2;
+                    
+                    const x2 = cx + Math.cos(angleRad) * len;
+                    const y2 = cy + Math.sin(angleRad) * len;
+                    const x3 = cx - Math.cos(angleRad) * len;
+                    const y3 = cy - Math.sin(angleRad) * len;
+
+                    ctx.beginPath();
+                    ctx.moveTo(x3, y3);
+                    ctx.lineTo(x2, y2);
+                    ctx.stroke();
+
+                    ctx.fillStyle = 'white';
+                    ctx.beginPath(); ctx.arc(cx, cy, 5, 0, Math.PI*2); ctx.fill();
+
+                    ctx.fillStyle = '#f59e0b';
+                    const m_canvas = Math.tan(angleRad);
+                    const m_real = -m_canvas * (this.view.scaleX / this.view.scaleY);
+                    
+                    ctx.textAlign = "left";
+                    ctx.fillText("m ≈ " + m_real.toFixed(2), cx + 10, cy - 10);
+                }
+            },
+
+            // --- Interaktion ---
+
+            toggleAnalysis(key) {
+                // Bei Einzelklick Tabellenbuch-Modus deaktivieren
+                this.tools.showAll = false; 
+
+                if(key === '63') this.tools.show63 = !this.tools.show63;
+                if(key === 'tangent') this.tools.showTangentAuto = !this.tools.showTangentAuto;
+                if(key === 'inflection') this.tools.showInflection = !this.tools.showInflection;
+                if(key === 'itTangent') this.tools.showItTangent = !this.tools.showItTangent;
+                
+                this.updateSystemUI();
+                this.draw();
+            },
+
+            toggleAllAnalysis() {
+                this.tools.showAll = !this.tools.showAll;
+                const state = this.tools.showAll;
+
+                // Alle Flags auf den neuen Status setzen
+                this.tools.show63 = state;
+                this.tools.showTangentAuto = state;
+                this.tools.showInflection = state;
+                this.tools.showItTangent = state;
+
+                // NEU: Automatisches Steigungsdreieck bei I-Strecken
+                if (state && (this.params.type === 'IT0' || this.params.type === 'IT1')) {
+                    this.tools.manualMode = 'slope';
+                    
+                    // Steigung K * uAmp
+                    const slope = this.params.K * this.params.uAmp;
+                    
+                    // Positionierung: 
+                    // IT1: Wir wollen in den linearen Bereich. Tt + 3*T1 ist sicher.
+                    // IT0: Direkt nach Tt + 1s.
+                    
+                    let timeOffset = 1.0;
+                    if(this.params.type === 'IT1') timeOffset = this.params.T1 * 3.0; // Sicherer Abstand für Linearität
+                    
+                    // Begrenzen auf Simulationsende
+                    let tTarget = this.params.tStart + this.params.Tt + timeOffset;
+                    if(tTarget > this.params.tEnd) tTarget = this.params.tEnd - 0.5;
+                    
+                    // Finde y-Wert aus Simulation für perfekte Auflage
+                    let yTarget = 0;
+                    // Da dt=0.01, können wir den Index schätzen oder suchen
+                    const point = this.dataPoints.find(p => p.t >= tTarget);
+                    if(point) {
+                        yTarget = point.y;
+                    } else if(this.dataPoints.length > 0) {
+                        yTarget = this.dataPoints[this.dataPoints.length-1].y;
+                    }
+                    
+                    this.tools.manualPos.x = this.toCanvasX(tTarget);
+                    this.tools.manualPos.y = this.toCanvasY(yTarget);
+
+                    // Vektor berechnen für ca 2 Sekunden Breite (oder weniger wenn am Ende)
+                    const dt_target = 2.0;
+                    const dy_target = slope * dt_target;
+
+                    const dx_px = dt_target * this.view.scaleX;
+                    const dy_px = dy_target * this.view.scaleY; 
+                    
+                    this.tools.manualSlopeVec.x = dx_px;
+                    this.tools.manualSlopeVec.y = -dy_px; // Minus weil Y nach oben wächst im Wert, aber Canvas nach unten
+                } else if (!state && this.tools.manualMode === 'slope') {
+                    // Beim Deaktivieren auch Tool ausmachen
+                    this.tools.manualMode = null;
+                }
+
+                this.updateSystemUI();
+                this.draw();
+            },
+
+            toggleTool(tool) {
+                if (this.tools.manualMode === tool) {
+                    this.tools.manualMode = null;
+                } else {
+                    this.tools.manualMode = tool;
+                    this.tools.manualPos = { x: this.width/2, y: this.height/2 };
+                }
+                
+                const tSlope = document.getElementById('toolSlope');
+                const tTangent = document.getElementById('toolTangent');
+                const info = document.getElementById('manualInfo');
+
+                if(this.tools.manualMode === 'slope') {
+                    tSlope.classList.add('border-blue-500', 'bg-slate-700');
+                    tTangent.classList.remove('border-blue-500', 'bg-slate-700');
+                    info.classList.remove('hidden');
+                    info.innerHTML = "Weißer Kreis: Verschieben.<br>Oranger Kreis: Steigung ändern.";
+                } else if(this.tools.manualMode === 'tangent') {
+                    tTangent.classList.add('border-blue-500', 'bg-slate-700');
+                    tSlope.classList.remove('border-blue-500', 'bg-slate-700');
+                    info.classList.remove('hidden');
+                    info.innerHTML = "Links-Klick: Position. <br> Mausrad: Winkel drehen.";
+                } else {
+                    tSlope.classList.remove('border-blue-500', 'bg-slate-700');
+                    tTangent.classList.remove('border-blue-500', 'bg-slate-700');
+                    info.classList.add('hidden');
+                }
+
+                this.draw();
+            },
+
+            onMouseDown(e) {
+                const rect = this.canvas.getBoundingClientRect();
+                const mouseX = e.clientX - rect.left;
+                const mouseY = e.clientY - rect.top;
+
+                if (this.tools.manualMode) {
+                    // Hit Test Handles
+                    const dBase = Math.hypot(mouseX - this.tools.manualPos.x, mouseY - this.tools.manualPos.y);
+                    
+                    if (this.tools.manualMode === 'slope') {
+                         const tipX = this.tools.manualPos.x + this.tools.manualSlopeVec.x;
+                         const tipY = this.tools.manualPos.y + this.tools.manualSlopeVec.y;
+                         const dTip = Math.hypot(mouseX - tipX, mouseY - tipY);
+
+                         if (dBase < 15) {
+                             this.tools.dragTarget = 'base';
+                         } else if (dTip < 15) {
+                             this.tools.dragTarget = 'tip';
+                         } else {
+                             // Klick ins Leere -> Tool hierhin verschieben
+                             this.tools.manualPos.x = mouseX;
+                             this.tools.manualPos.y = mouseY;
+                             this.tools.dragTarget = 'base'; // Sofortiges Draggen starten
+                         }
+                    } else if (this.tools.manualMode === 'tangent') {
+                         if (dBase < 15) {
+                             this.tools.dragTarget = 'base';
+                         } else {
+                             this.tools.manualPos.x = mouseX;
+                             this.tools.manualPos.y = mouseY;
+                             this.tools.dragTarget = 'base';
+                         }
+                    }
+                    
+                    this.view.isDragging = true;
+                    this.view.lastMouseX = e.clientX;
+                    this.view.lastMouseY = e.clientY;
+                    this.draw();
+                    return; // Prevent canvas panning
+                }
+
+                // Normal Canvas Pan
+                this.view.isDragging = true;
+                this.view.lastMouseX = e.clientX;
+                this.view.lastMouseY = e.clientY;
+            },
+
+            onMouseMove(e) {
+                const rect = this.canvas.getBoundingClientRect();
+                const x = e.clientX - rect.left;
+                const y = e.clientY - rect.top;
+                
+                this.view.mouseX = x;
+                this.view.mouseY = y;
+
+                const t = this.fromCanvasX(x);
+                
+                let realY = 0;
+                let realU = 0;
+                const idx = Math.floor(t / 0.01); 
+                if(idx >= 0 && idx < this.dataPoints.length) {
+                    realY = this.dataPoints[idx].y;
+                    realU = this.dataPoints[idx].u;
+                }
+
+                document.getElementById('valT').innerText = t.toFixed(2);
+                document.getElementById('valY').innerText = realY.toFixed(2);
+                document.getElementById('valU').innerText = realU.toFixed(2);
+
+
+                if (this.view.isDragging) {
+                    const dx = e.clientX - this.view.lastMouseX;
+                    const dy = e.clientY - this.view.lastMouseY;
+
+                    if (this.tools.manualMode) {
+                        if (this.tools.dragTarget === 'base') {
+                            this.tools.manualPos.x += dx;
+                            this.tools.manualPos.y += dy;
+                        } else if (this.tools.dragTarget === 'tip' && this.tools.manualMode === 'slope') {
+                            this.tools.manualSlopeVec.x += dx;
+                            this.tools.manualSlopeVec.y += dy;
+                        }
+                    } else {
+                        this.view.offsetX += dx;
+                        this.view.offsetY += dy;
+                    }
+
+                    this.view.lastMouseX = e.clientX;
+                    this.view.lastMouseY = e.clientY;
+                    this.draw();
+                }
+            },
+
+            onMouseUp(e) {
+                this.view.isDragging = false;
+                this.tools.dragTarget = null;
+            },
+
+            onWheel(e) {
+                e.preventDefault();
+                
+                if (this.tools.manualMode === 'tangent') {
+                    this.tools.manualAngle += e.deltaY > 0 ? 5 : -5;
+                } else {
+                    const zoomFactor = 1.1;
+                    if (e.deltaY < 0) {
+                        this.view.scaleX *= zoomFactor;
+                    } else {
+                        this.view.scaleX /= zoomFactor;
+                    }
+                }
+                this.draw();
+            },
+
+            exportPNG() {
+                this.draw(true);
+                const link = document.createElement('a');
+                link.download = 'EBT_Regelstrecke_' + this.params.type + '.png';
+                link.href = this.canvas.toDataURL("image/png");
+                link.click();
+                this.draw(false);
+            }
+        };
+
+        window.onload = () => app.init();
+
+    </script>
+</body>
+</html>
